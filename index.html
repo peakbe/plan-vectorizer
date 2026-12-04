@@ -1,0 +1,1176 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ArchPlan Studio - Éditeur de Plans Architecturaux</title>
+    <!-- Versions épinglées : un "@latest" peut casser l'application du jour au lendemain -->
+    <script src="https://cdn.tailwindcss.com/3.4.1"></script>
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap');
+
+        body { font-family: 'Inter', sans-serif; background-color: #f7f5f0; color: #1e293b; }
+        .font-serif-arch { font-family: 'Playfair Display', serif; }
+        .font-tech { font-family: 'JetBrains Mono', monospace; }
+        .blueprint-paper {
+            background-color: #fbf9f4;
+            background-image: radial-gradient(#d4cebc 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* Safari : "select-none" hérité empêche de saisir du texte dans les champs */
+        input, textarea { -webkit-user-select: text; user-select: text; }
+        /* Le dessin au doigt ne doit pas faire défiler / zoomer la page */
+        #plan-canvas { touch-action: none; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col select-none">
+
+    <!-- En-tête -->
+    <header class="bg-[#0f172a] text-white px-4 py-3 shadow-md flex items-center justify-between border-b border-slate-800">
+        <div class="flex items-center space-x-2">
+            <div class="bg-[#cf6644] p-1.5 rounded-lg text-white">
+                <i data-lucide="compass" class="w-5 h-5"></i>
+            </div>
+            <div>
+                <h1 class="font-serif-arch font-bold text-base tracking-wide">ArchPlan <span class="text-xs font-tech text-[#cf6644] bg-white/10 px-2 py-0.5 rounded-full ml-1">Studio</span></h1>
+                <p id="current-project-title" class="text-[11px] text-slate-400">Projet : Maison Principale</p>
+            </div>
+        </div>
+        <div class="flex items-center space-x-2">
+            <button onclick="openProjectsModal()" class="bg-slate-800 hover:bg-slate-700 text-xs px-3 py-2 rounded-lg font-medium transition flex items-center space-x-1 border border-slate-700">
+                <i data-lucide="folder-open" class="w-3.5 h-3.5 text-slate-400"></i>
+                <span class="hidden sm:inline">Mes Projets</span>
+            </button>
+            <button onclick="exportServerPDF()" class="bg-slate-800 hover:bg-slate-700 text-white text-xs px-3 py-2 rounded-lg font-medium transition flex items-center space-x-1 border border-slate-700" title="PDF vectoriel généré par le serveur">
+                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">PDF vectoriel</span>
+            </button>
+            <button onclick="exportPDF()" class="bg-[#cf6644] hover:bg-[#b85839] text-white text-xs px-3 py-2 rounded-lg font-medium transition flex items-center space-x-1 shadow">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                <span>PDF A4</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Barre d'outils secondaire -->
+    <nav class="bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between overflow-x-auto space-x-2 text-xs">
+        <div class="flex items-center space-x-1.5 shrink-0">
+            <button onclick="setTool('select')" id="btn-tool-select" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="mouse-pointer" class="w-3.5 h-3.5"></i><span>Sélectionner</span>
+            </button>
+            <button onclick="setTool('wall')" id="btn-tool-wall" class="tool-btn bg-slate-900 text-white px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1">
+                <i data-lucide="pen-tool" class="w-3.5 h-3.5"></i><span>Mur</span>
+            </button>
+            <button onclick="setTool('room')" id="btn-tool-room" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="square" class="w-3.5 h-3.5 text-[#cf6644]"></i><span>Pièce</span>
+            </button>
+            <button onclick="setTool('door')" id="btn-tool-door" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="door-open" class="w-3.5 h-3.5 text-blue-600"></i><span>Porte</span>
+            </button>
+            <button onclick="setTool('window')" id="btn-tool-window" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-emerald-600"></i><span>Fenêtre</span>
+            </button>
+            <button onclick="setTool('circle')" id="btn-tool-circle" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="circle" class="w-3.5 h-3.5 text-red-600"></i><span>Cercle</span>
+            </button>
+            <button onclick="setTool('arrow')" id="btn-tool-arrow" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-red-600"></i><span>Flèche</span>
+            </button>
+            <button onclick="setTool('stairs')" id="btn-tool-stairs" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="align-justify" class="w-3.5 h-3.5"></i><span>Escalier</span>
+            </button>
+            <button onclick="setTool('landing')" id="btn-tool-landing" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="layers" class="w-3.5 h-3.5 text-slate-700"></i><span>Palier</span>
+            </button>
+            <button onclick="setTool('text')" id="btn-tool-text" class="tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200">
+                <i data-lucide="type" class="w-3.5 h-3.5"></i><span>Texte</span>
+            </button>
+        </div>
+
+        <div class="flex items-center space-x-2 shrink-0">
+            <label class="flex items-center space-x-1 bg-amber-50 border border-amber-200 text-amber-800 px-2 py-1 rounded-md cursor-pointer">
+                <input type="checkbox" id="chk-snap" checked class="w-3 h-3 text-amber-600 rounded">
+                <span class="text-[11px] font-semibold">Snap 90°</span>
+            </label>
+            <button onclick="undoLast()" class="p-1.5 bg-slate-100 hover:bg-slate-200 rounded-md text-slate-700 transition" title="Annuler (Ctrl+Z)">
+                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+            </button>
+            <button onclick="deleteSelected()" class="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-md transition" title="Supprimer la sélection (Suppr)">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Zone de dessin -->
+    <main class="flex-1 relative blueprint-paper overflow-hidden flex flex-col items-center justify-center p-2">
+
+        <!-- SVG Interactif (le plan importé est une <image> du SVG : il suit le zoom et est inclus dans l'export) -->
+        <svg id="plan-canvas" class="w-full h-full cursor-crosshair z-10" viewBox="0 0 1000 700">
+            <defs>
+                <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="8" refY="3.5" orient="auto">
+                    <polygon points="0 0, 10 3.5, 0 7" fill="#dc2626"/>
+                </marker>
+                <marker id="arrowhead-selected" markerWidth="10" markerHeight="7" refX="8" refY="3.5" orient="auto">
+                    <polygon points="0 0, 10 3.5, 0 7" fill="#e056fd"/>
+                </marker>
+            </defs>
+            <image id="bg-image" x="0" y="0" width="1000" height="700" preserveAspectRatio="xMidYMid meet" opacity="0.85" visibility="hidden" pointer-events="none"></image>
+            <g id="walls-layer"></g>
+            <g id="elements-layer"></g>
+            <g id="preview-layer"></g>
+        </svg>
+
+        <!-- Boutons d'arrière-plan -->
+        <div class="absolute bottom-4 left-4 z-20 flex items-center space-x-2 bg-white/95 backdrop-blur border border-slate-200 p-2 rounded-xl shadow-md text-xs">
+            <label class="cursor-pointer bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 rounded-lg flex items-center space-x-1 transition">
+                <i data-lucide="image-plus" class="w-3.5 h-3.5"></i>
+                <span>Importer Plan (JPEG/PDF)</span>
+                <input type="file" id="bg-file-input" accept="image/*,application/pdf" class="hidden" onchange="handleBgImport(event)">
+            </label>
+            <button onclick="removeBgImage()" id="btn-remove-bg" class="hidden text-red-600 hover:bg-red-50 px-2 py-1.5 rounded-lg transition flex items-center space-x-1">
+                <i data-lucide="trash" class="w-3.5 h-3.5"></i>
+                <span>Retirer fond</span>
+            </button>
+        </div>
+
+        <!-- Contrôles de Zoom (+ / - / 100%) -->
+        <div class="absolute bottom-4 right-4 z-20 flex items-center space-x-1 bg-white/95 backdrop-blur border border-slate-200 p-1.5 rounded-xl shadow-md text-xs">
+            <button onclick="zoomOut()" class="p-1.5 hover:bg-slate-100 rounded-lg text-slate-700 transition" title="Zoom arrière (-)">
+                <i data-lucide="zoom-out" class="w-4 h-4"></i>
+            </button>
+            <button onclick="resetZoom()" id="zoom-label" class="px-2 py-1 font-tech font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition" title="Réinitialiser le zoom">
+                100%
+            </button>
+            <button onclick="zoomIn()" class="p-1.5 hover:bg-slate-100 rounded-lg text-slate-700 transition" title="Zoom avant (+)">
+                <i data-lucide="zoom-in" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+        <!-- Panneau de Propriétés & Mesures -->
+        <div class="absolute top-4 right-4 z-20 bg-white/95 backdrop-blur border border-slate-200 p-3 rounded-xl shadow-md text-xs space-y-2 w-64">
+            <div class="flex justify-between font-bold text-slate-700 border-b pb-1">
+                <span>Propriétés &amp; Édition</span>
+                <span id="selected-type-label" class="text-[#cf6644]">Aucun</span>
+            </div>
+
+            <div id="property-editor" class="space-y-2 text-slate-600">
+                <p class="text-[11px] text-slate-400 italic">Sélectionnez un mur, un escalier, un palier ou une pièce.</p>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Modale Projets -->
+    <div id="modal-projects" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 class="font-serif-arch font-bold text-lg text-slate-800">Mes Projets</h3>
+                <button onclick="closeProjectsModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="space-y-2 max-h-60 overflow-y-auto">
+                <div class="flex items-center justify-between p-3 bg-slate-50 border rounded-xl hover:border-slate-300 cursor-pointer">
+                    <div>
+                        <p class="font-medium text-sm text-slate-800">Maison Principale (T4)</p>
+                        <p class="text-[11px] text-slate-500">Actif</p>
+                    </div>
+                    <span class="text-xs bg-emerald-100 text-emerald-800 px-2 py-1 rounded-full font-medium">En cours</span>
+                </div>
+            </div>
+            <button onclick="closeProjectsModal()" class="w-full bg-[#cf6644] text-white py-2.5 rounded-xl font-medium text-xs">Fermer</button>
+        </div>
+    </div>
+
+    <!-- Modale Photo Mur & IA -->
+    <div id="modal-wall-photo" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div class="flex justify-between items-center border-b pb-3">
+                <h3 class="font-serif-arch font-bold text-lg text-slate-800">Photo &amp; Placement Auto IA</h3>
+                <button onclick="closeWallPhotoModal()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <div class="space-y-3 text-xs">
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">Mur cible sélectionné</label>
+                    <p id="modal-target-wall-info" class="font-tech bg-slate-50 p-2 rounded border">Mur #0 (400 cm)</p>
+                </div>
+                <div>
+                    <label class="block font-medium text-slate-700 mb-1">Prendre / Importer la photo du mur</label>
+                    <input type="file" id="wall-photo-file" accept="image/*" capture="environment" class="w-full text-xs text-slate-500">
+                </div>
+            </div>
+            <div class="pt-2 flex space-x-2">
+                <button onclick="closeWallPhotoModal()" class="w-full bg-slate-100 py-2.5 rounded-xl font-medium text-xs">Annuler</button>
+                <button id="btn-analyze-wall" onclick="processWallPhotoAI()" class="w-full bg-[#cf6644] text-white py-2.5 rounded-xl font-medium text-xs">Lancer l'analyse &amp; Placer</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        const XLINK_NS = 'http://www.w3.org/1999/xlink';
+        const PROJECT_NAME = 'Maison Principale';
+        const FONT_TECH = "'JetBrains Mono', monospace";
+        const FONT_SERIF = "'Playfair Display', serif";
+        const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const MAX_HISTORY = 100;
+
+        const svgCanvas = document.getElementById('plan-canvas');
+
+        function refreshIcons() {
+            if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+        }
+        refreshIcons();
+
+        function svgEl(tag, attrs) {
+            const node = document.createElementNS(SVG_NS, tag);
+            for (const k in attrs) node.setAttribute(k, attrs[k]);
+            return node;
+        }
+
+        let currentTool = 'wall';
+        let selectedItem = null;
+        let isDrawing = false;
+        let isDragging = false;
+        let startPoint = null;
+        let currentMousePoint = null;
+        let dragOffset = { x: 0, y: 0 };
+
+        // Gestion du Zoom (viewBox de base : 1000 x 700 centré)
+        const BASE_W = 1000;
+        const BASE_H = 700;
+        let zoomLevel = 1.0;
+
+        function applyZoom() {
+            const w = BASE_W / zoomLevel;
+            const h = BASE_H / zoomLevel;
+            const x = (BASE_W - w) / 2;
+            const y = (BASE_H - h) / 2;
+            svgCanvas.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+            document.getElementById('zoom-label').textContent = `${Math.round(zoomLevel * 100)}%`;
+        }
+        function zoomIn()   { zoomLevel = Math.min(3.0, +(zoomLevel + 0.2).toFixed(2)); applyZoom(); }
+        function zoomOut()  { zoomLevel = Math.max(0.4, +(zoomLevel - 0.2).toFixed(2)); applyZoom(); }
+        function resetZoom(){ zoomLevel = 1.0; applyZoom(); }
+
+        let walls = [
+            {x1: 250, y1: 150, x2: 750, y2: 150, length: 500},
+            {x1: 750, y1: 150, x2: 750, y2: 550, length: 400},
+            {x1: 750, y1: 550, x2: 250, y2: 550, length: 500},
+            {x1: 250, y1: 550, x2: 250, y2: 150, length: 400}
+        ];
+        let elements = [
+            { type: 'door', x: 450, y: 150, width: 80, rotation: 0, scaleX: 1, scaleY: 1 },
+            { type: 'window', x: 600, y: 150, width: 100, rotation: 0, scaleX: 1, scaleY: 1 },
+            { type: 'stairs', x: 550, y: 300, w: 100, h: 200, rotation: 0 },
+            { type: 'landing', x: 420, y: 300, w: 100, h: 100, rotation: 0 },
+            { type: 'text', x: 500, y: 350, text: 'Séjour (20.0 m²)', rotation: 0 }
+        ];
+        let historyStack = [];
+
+        function snapshot() { return JSON.stringify({ walls, elements }); }
+
+        function saveState() {
+            const snap = snapshot();
+            if (historyStack[historyStack.length - 1] === snap) return; // pas de doublon
+            historyStack.push(snap);
+            if (historyStack.length > MAX_HISTORY) historyStack.shift();
+        }
+
+        function setTool(tool) {
+            currentTool = tool;
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.className = "tool-btn bg-slate-100 text-slate-700 px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1 hover:bg-slate-200";
+            });
+            document.getElementById(`btn-tool-${tool}`).className = "tool-btn bg-slate-900 text-white px-3 py-1.5 rounded-md font-medium transition flex items-center space-x-1";
+            svgCanvas.style.cursor = tool === 'select' ? 'default' : 'crosshair';
+        }
+
+        function getSvgPoint(e) {
+            const pt = svgCanvas.createSVGPoint();
+            pt.x = e.clientX; pt.y = e.clientY;
+            return pt.matrixTransform(svgCanvas.getScreenCTM().inverse());
+        }
+
+        function getSnappedEnd(pStart, pEnd) {
+            let endX = pEnd.x;
+            let endY = pEnd.y;
+            if (document.getElementById('chk-snap').checked) {
+                if (Math.abs(endX - pStart.x) > Math.abs(endY - pStart.y)) endY = pStart.y;
+                else endX = pStart.x;
+            }
+            return { x: endX, y: endY };
+        }
+
+        function isWallSel() { return selectedItem && (selectedItem.type === 'wall' || selectedItem.type === 'endpoint'); }
+        function isElSel()   { return selectedItem && (selectedItem.type === 'element' || selectedItem.type === 'size-handle'); }
+
+        // ---- Géométrie / sélection -------------------------------------------------
+
+        function distToSegment(p, p1, p2) {
+            let l2 = (p2.x - p1.x)*(p2.x - p1.x) + (p2.y - p1.y)*(p2.y - p1.y);
+            if (l2 === 0) return Math.hypot(p.x - p1.x, p.y - p1.y);
+            let t = ((p.x - p1.x)*(p2.x - p1.x) + (p.y - p1.y)*(p2.y - p1.y)) / l2;
+            t = Math.max(0, Math.min(1, t));
+            return Math.hypot(p.x - (p1.x + t * (p2.x - p1.x)), p.y - (p1.y + t * (p2.y - p1.y)));
+        }
+
+        // Point écran -> repère local de l'élément (inverse de translate/rotate/scale du rendu)
+        function toLocal(el, x, y) {
+            const rad = (el.rotation || 0) * Math.PI / 180;
+            const dx = x - el.x, dy = y - el.y;
+            return {
+                lx: (dx * Math.cos(rad) + dy * Math.sin(rad)) / (el.scaleX || 1),
+                ly: (-dx * Math.sin(rad) + dy * Math.cos(rad)) / (el.scaleY || 1)
+            };
+        }
+
+        function hitElement(el, x, y) {
+            const T = 8; // tolérance
+            if (el.type === 'arrow') {
+                return distToSegment({x, y}, {x: el.x1, y: el.y1}, {x: el.x2, y: el.y2}) < 12;
+            }
+            if (el.type === 'circle') {
+                const d = Math.hypot(x - el.x, y - el.y);
+                return Math.abs(d - el.r) < 12 || d < 15;
+            }
+            const { lx, ly } = toLocal(el, x, y);
+            if (el.type === 'stairs' || el.type === 'landing') {
+                return lx >= -T && lx <= el.w + T && ly >= -T && ly <= el.h + T;
+            }
+            if (el.type === 'door') {
+                const w = el.width || 80;
+                return lx >= -12 && lx <= w + 12 && ly >= -w - 6 && ly <= 12;
+            }
+            if (el.type === 'window') {
+                const w = el.width || 100;
+                return lx >= -T && lx <= w + T && ly >= -12 && ly <= 12;
+            }
+            if (el.type === 'text') {
+                const half = Math.max(20, (el.text || '').length * 4.5);
+                return lx >= -half && lx <= half && ly >= -16 && ly <= 6;
+            }
+            return false;
+        }
+
+        // Poignée d'étirement : milieu du bord bas du rectangle, après rotation
+        function sizeHandlePos(el) {
+            const rad = (el.rotation || 0) * Math.PI / 180;
+            return {
+                x: el.x + (el.w / 2) * Math.cos(rad) - el.h * Math.sin(rad),
+                y: el.y + (el.w / 2) * Math.sin(rad) + el.h * Math.cos(rad)
+            };
+        }
+
+        // ---- Souris / tactile (Pointer Events) -------------------------------------
+
+        svgCanvas.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            try { svgCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+            const svgP = getSvgPoint(e);
+            const x = Math.round(svgP.x);
+            const y = Math.round(svgP.y);
+
+            if (currentTool === 'select') {
+                // 1. Poignées de mur (aussi après un premier glissement : type 'endpoint')
+                if (isWallSel()) {
+                    let w = walls[selectedItem.index];
+                    if (Math.hypot(x - w.x1, y - w.y1) < 12) {
+                        saveState();
+                        selectedItem = { type: 'endpoint', index: selectedItem.index, handle: 'p1' };
+                        isDragging = true;
+                        return;
+                    }
+                    if (Math.hypot(x - w.x2, y - w.y2) < 12) {
+                        saveState();
+                        selectedItem = { type: 'endpoint', index: selectedItem.index, handle: 'p2' };
+                        isDragging = true;
+                        return;
+                    }
+                }
+
+                // 2. Poignée d'étirement d'escalier ou de palier
+                if (isElSel()) {
+                    let el = elements[selectedItem.index];
+                    if (el && (el.type === 'stairs' || el.type === 'landing')) {
+                        const hp = sizeHandlePos(el);
+                        if (Math.hypot(x - hp.x, y - hp.y) < 15) {
+                            saveState();
+                            selectedItem = { type: 'size-handle', index: selectedItem.index };
+                            isDragging = true;
+                            return;
+                        }
+                    }
+                }
+
+                // 3. Éléments : on parcourt de haut en bas (le dernier dessiné est au-dessus)
+                let foundElIndex = -1;
+                for (let i = elements.length - 1; i >= 0; i--) {
+                    if (hitElement(elements[i], x, y)) { foundElIndex = i; break; }
+                }
+
+                if (foundElIndex !== -1) {
+                    saveState();
+                    selectedItem = { type: 'element', index: foundElIndex };
+                    isDragging = true;
+                    let el = elements[foundElIndex];
+                    const ox = el.type === 'arrow' ? el.x1 : el.x;
+                    const oy = el.type === 'arrow' ? el.y1 : el.y;
+                    dragOffset.x = x - ox;
+                    dragOffset.y = y - oy;
+                    updatePropertyPanel();
+                    renderCanvas();
+                    return;
+                }
+
+                // 4. Murs
+                let foundWallIndex = walls.findIndex(w => distToSegment({x, y}, {x: w.x1, y: w.y1}, {x: w.x2, y: w.y2}) < 12);
+                if (foundWallIndex !== -1) {
+                    selectedItem = { type: 'wall', index: foundWallIndex };
+                    updatePropertyPanel();
+                    renderCanvas();
+                    return;
+                }
+
+                selectedItem = null;
+                updatePropertyPanel();
+                renderCanvas();
+            } else {
+                isDrawing = true;
+                startPoint = { x, y };
+                currentMousePoint = { x, y };
+                renderPreview();
+            }
+        });
+
+        svgCanvas.addEventListener('pointermove', (e) => {
+            const svgP = getSvgPoint(e);
+            currentMousePoint = { x: Math.round(svgP.x), y: Math.round(svgP.y) };
+
+            if (isDragging && selectedItem && currentTool === 'select') {
+                if (selectedItem.type === 'element') {
+                    let el = elements[selectedItem.index];
+                    let newX = currentMousePoint.x - dragOffset.x;
+                    let newY = currentMousePoint.y - dragOffset.y;
+                    if (el.type === 'arrow') {
+                        let dx = newX - el.x1;
+                        let dy = newY - el.y1;
+                        el.x1 += dx; el.y1 += dy;
+                        el.x2 += dx; el.y2 += dy;
+                    } else {
+                        el.x = newX;
+                        el.y = newY;
+                    }
+                    renderCanvas();
+                } else if (selectedItem.type === 'endpoint') {
+                    let w = walls[selectedItem.index];
+                    const fixed = selectedItem.handle === 'p1' ? { x: w.x2, y: w.y2 } : { x: w.x1, y: w.y1 };
+                    const moved = getSnappedEnd(fixed, currentMousePoint);
+                    if (selectedItem.handle === 'p1') { w.x1 = moved.x; w.y1 = moved.y; }
+                    else { w.x2 = moved.x; w.y2 = moved.y; }
+                    w.length = Math.round(Math.hypot(w.x2 - w.x1, w.y2 - w.y1));
+                    updatePropertyPanel();
+                    renderCanvas();
+                } else if (selectedItem.type === 'size-handle') {
+                    let el = elements[selectedItem.index];
+                    const { ly } = toLocal(el, currentMousePoint.x, currentMousePoint.y);
+                    if (ly > 40) {
+                        el.h = Math.round(ly);
+                        updatePropertyPanel();
+                        renderCanvas();
+                    }
+                }
+                return;
+            }
+
+            if (isDrawing) renderPreview();
+        });
+
+        function cancelInteraction() {
+            isDrawing = false;
+            isDragging = false;
+            startPoint = null;
+            document.getElementById('preview-layer').innerHTML = '';
+        }
+
+        svgCanvas.addEventListener('pointercancel', cancelInteraction);
+
+        svgCanvas.addEventListener('pointerup', (e) => {
+            if (isDragging) {
+                isDragging = false;
+                return;
+            }
+
+            if (!isDrawing) return;
+            const svgP = getSvgPoint(e);
+            let endX = Math.round(svgP.x);
+            let endY = Math.round(svgP.y);
+
+            const widthCm = Math.abs(endX - startPoint.x);
+            const heightCm = Math.abs(endY - startPoint.y);
+
+            if (currentTool === 'room' && widthCm > 20 && heightCm > 20) {
+                const roomName = prompt("Nom de la pièce :", "Chambre");
+                if (roomName !== null) { // Annuler dans la boîte de dialogue = ne rien créer
+                    saveState();
+                    let rx = Math.min(startPoint.x, endX);
+                    let ry = Math.min(startPoint.y, endY);
+                    let rw = widthCm;
+                    let rh = heightCm;
+
+                    walls.push({ x1: rx, y1: ry, x2: rx + rw, y2: ry, length: rw });
+                    walls.push({ x1: rx + rw, y1: ry, x2: rx + rw, y2: ry + rh, length: rh });
+                    walls.push({ x1: rx + rw, y1: ry + rh, x2: rx, y2: ry + rh, length: rw });
+                    walls.push({ x1: rx, y1: ry + rh, x2: rx, y2: ry, length: rh });
+
+                    let surfaceM2 = ((rw / 100) * (rh / 100)).toFixed(1);
+                    elements.push({
+                        type: 'text',
+                        x: rx + rw / 2,
+                        y: ry + rh / 2,
+                        text: `${roomName.trim() || 'Pièce'} (${surfaceM2} m²)`,
+                        rotation: 0
+                    });
+                }
+            } else if (currentTool === 'wall') {
+                const snapped = getSnappedEnd(startPoint, { x: endX, y: endY });
+                let lengthCm = Math.round(Math.hypot(snapped.x - startPoint.x, snapped.y - startPoint.y));
+                if (lengthCm > 10) {
+                    saveState();
+                    walls.push({ x1: startPoint.x, y1: startPoint.y, x2: snapped.x, y2: snapped.y, length: lengthCm });
+                }
+            } else if (currentTool === 'circle') {
+                let radius = Math.round(Math.hypot(endX - startPoint.x, endY - startPoint.y));
+                if (radius > 5) {
+                    saveState();
+                    elements.push({ type: 'circle', x: startPoint.x, y: startPoint.y, r: radius });
+                }
+            } else if (currentTool === 'arrow') {
+                if (Math.hypot(endX - startPoint.x, endY - startPoint.y) > 5) {
+                    saveState();
+                    elements.push({ type: 'arrow', x1: startPoint.x, y1: startPoint.y, x2: endX, y2: endY });
+                }
+            } else if (currentTool === 'door') {
+                saveState();
+                elements.push({ type: 'door', x: startPoint.x, y: startPoint.y, width: 80, rotation: 0, scaleX: 1, scaleY: 1 });
+            } else if (currentTool === 'window') {
+                saveState();
+                elements.push({ type: 'window', x: startPoint.x, y: startPoint.y, width: 100, rotation: 0, scaleX: 1, scaleY: 1 });
+            } else if (currentTool === 'stairs') {
+                saveState();
+                elements.push({ type: 'stairs', x: startPoint.x, y: startPoint.y, w: Math.max(60, widthCm), h: Math.max(100, heightCm), rotation: 0 });
+            } else if (currentTool === 'landing') {
+                saveState();
+                elements.push({ type: 'landing', x: startPoint.x, y: startPoint.y, w: Math.max(60, widthCm), h: Math.max(60, heightCm), rotation: 0 });
+            } else if (currentTool === 'text') {
+                let txt = prompt("Texte de légende :", "Légende");
+                if (txt) {
+                    saveState();
+                    elements.push({ type: 'text', x: startPoint.x, y: startPoint.y, text: txt, rotation: 0 });
+                }
+            }
+
+            isDrawing = false;
+            document.getElementById('preview-layer').innerHTML = '';
+            renderCanvas();
+        });
+
+        // ---- Raccourcis clavier ----------------------------------------------------
+
+        document.addEventListener('keydown', (e) => {
+            const tag = (e.target && e.target.tagName) || '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                undoLast();
+            } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                if (selectedItem) { e.preventDefault(); deleteSelected(true); }
+            } else if (e.key === 'Escape') {
+                cancelInteraction();
+                selectedItem = null;
+                updatePropertyPanel();
+                renderCanvas();
+            }
+        });
+
+        // ---- Aperçu pendant le tracé -----------------------------------------------
+
+        function renderPreview() {
+            const previewGroup = document.getElementById('preview-layer');
+            previewGroup.innerHTML = '';
+            if (!startPoint || !currentMousePoint) return;
+
+            let endX = currentMousePoint.x;
+            let endY = currentMousePoint.y;
+
+            if (currentTool === 'wall') {
+                const snapped = getSnappedEnd(startPoint, { x: endX, y: endY });
+                previewGroup.appendChild(svgEl('line', {
+                    x1: startPoint.x, y1: startPoint.y, x2: snapped.x, y2: snapped.y,
+                    stroke: '#cf6644', 'stroke-width': 8, 'stroke-opacity': 0.65, 'stroke-linecap': 'square'
+                }));
+                const len = Math.round(Math.hypot(snapped.x - startPoint.x, snapped.y - startPoint.y));
+                const label = svgEl('text', {
+                    x: (startPoint.x + snapped.x) / 2, y: (startPoint.y + snapped.y) / 2 - 12,
+                    'text-anchor': 'middle', 'font-family': FONT_TECH, 'font-size': 11, 'font-weight': 700, fill: '#cf6644'
+                });
+                label.textContent = `${len} cm`;
+                previewGroup.appendChild(label);
+
+            } else if (currentTool === 'room' || currentTool === 'stairs' || currentTool === 'landing') {
+                previewGroup.appendChild(svgEl('rect', {
+                    x: Math.min(startPoint.x, endX), y: Math.min(startPoint.y, endY),
+                    width: Math.abs(endX - startPoint.x), height: Math.abs(endY - startPoint.y),
+                    fill: currentTool === 'room' ? 'rgba(207, 102, 68, 0.08)' : 'rgba(15, 23, 42, 0.08)',
+                    stroke: '#cf6644', 'stroke-width': 2, 'stroke-dasharray': '4,4'
+                }));
+            } else if (currentTool === 'circle') {
+                previewGroup.appendChild(svgEl('circle', {
+                    cx: startPoint.x, cy: startPoint.y, r: Math.hypot(endX - startPoint.x, endY - startPoint.y),
+                    fill: 'none', stroke: '#dc2626', 'stroke-width': 2
+                }));
+            } else if (currentTool === 'arrow') {
+                previewGroup.appendChild(svgEl('line', {
+                    x1: startPoint.x, y1: startPoint.y, x2: endX, y2: endY,
+                    stroke: '#dc2626', 'stroke-width': 3, 'marker-end': 'url(#arrowhead)'
+                }));
+            }
+        }
+
+        function rotateSelected() {
+            if (!selectedItem || selectedItem.type !== 'element') return;
+            saveState();
+            let el = elements[selectedItem.index];
+            el.rotation = ((el.rotation || 0) + 90) % 360;
+            renderCanvas();
+        }
+
+        function mirrorSelected(axis) {
+            if (!selectedItem || selectedItem.type !== 'element') return;
+            saveState();
+            let el = elements[selectedItem.index];
+            if (axis === 'H') el.scaleX = (el.scaleX || 1) * -1;
+            if (axis === 'V') el.scaleY = (el.scaleY || 1) * -1;
+            renderCanvas();
+        }
+
+        // ---- Panneau de propriétés -------------------------------------------------
+
+        const INPUT_CLS = 'w-full bg-slate-50 border rounded-md p-1.5 font-tech text-xs';
+
+        function numberField(label, value, prop) {
+            return `
+                <div>
+                    <label class="block text-[11px] font-medium text-slate-700 mb-1">${label}</label>
+                    <input type="number" value="${Number(value) || 0}" onfocus="saveState()" oninput="applyDimensionChange('${prop}', this.value)" class="${INPUT_CLS}">
+                </div>`;
+        }
+
+        function updatePropertyPanel() {
+            const label = document.getElementById('selected-type-label');
+            const editor = document.getElementById('property-editor');
+
+            if (!selectedItem) {
+                label.textContent = "Aucun";
+                editor.innerHTML = `<p class="text-[11px] text-slate-400 italic">Sélectionnez un mur, un escalier, un palier ou une pièce.</p>`;
+                return;
+            }
+
+            if (isWallSel()) {
+                let w = walls[selectedItem.index];
+                if (!w) return;
+                label.textContent = `Mur #${selectedItem.index}`;
+                editor.innerHTML = `
+                    ${numberField('Longueur (cm)', w.length, 'length')}
+                    <div class="pt-2">
+                        <button onclick="openWallPhotoModal()" class="w-full bg-[#cf6644] hover:bg-[#b85839] text-white py-1.5 rounded-lg font-medium transition flex items-center justify-center space-x-1">
+                            <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                            <span>📸 Photo &amp; Placer Ouvrants Auto</span>
+                        </button>
+                    </div>
+                `;
+            } else if (isElSel()) {
+                let el = elements[selectedItem.index];
+                if (!el) return;
+                const typeNames = {
+                    door: 'Porte', window: 'Fenêtre', stairs: 'Escalier', landing: 'Palier',
+                    circle: 'Cercle', arrow: 'Flèche', text: 'Texte'
+                };
+                label.textContent = typeNames[el.type] || el.type;
+
+                if (el.type === 'stairs' || el.type === 'landing') {
+                    let extraMarches = '';
+                    if (el.type === 'stairs') {
+                        let numMarches = Math.max(4, Math.round(el.h / 25));
+                        extraMarches = `
+                            <div class="text-[11px] text-slate-700 font-medium">
+                                Nombre de marches : <span class="font-tech text-slate-900">${numMarches}</span>
+                            </div>
+                        `;
+                    }
+                    editor.innerHTML = `
+                        ${numberField('Largeur (cm)', el.w, 'w')}
+                        ${numberField('Longueur / Hauteur (cm)', el.h, 'h')}
+                        ${extraMarches}
+                        <div class="pt-2 flex space-x-1">
+                            <button onclick="rotateSelected()" class="w-full bg-blue-600 text-white py-1.5 rounded-lg font-medium flex items-center justify-center space-x-1">
+                                <i data-lucide="rotate-cw" class="w-3 h-3"></i><span>Pivoter 90°</span>
+                            </button>
+                        </div>
+                    `;
+                } else if (el.type === 'door' || el.type === 'window') {
+                    editor.innerHTML = `
+                        ${numberField('Largeur (cm)', el.width, 'width')}
+                        <div class="pt-2 flex space-x-1">
+                            <button onclick="rotateSelected()" class="w-1/2 bg-blue-600 text-white py-1.5 rounded-lg font-medium flex items-center justify-center space-x-1">
+                                <i data-lucide="rotate-cw" class="w-3 h-3"></i><span>Pivoter</span>
+                            </button>
+                            <button onclick="mirrorSelected('H')" class="w-1/4 bg-slate-800 text-white py-1.5 rounded-lg text-[10px]">Miroir ↔</button>
+                            <button onclick="mirrorSelected('V')" class="w-1/4 bg-slate-800 text-white py-1.5 rounded-lg text-[10px]">Miroir ↕</button>
+                        </div>
+                    `;
+                } else if (el.type === 'circle') {
+                    editor.innerHTML = numberField('Rayon (cm)', el.r, 'r');
+                } else if (el.type === 'text') {
+                    editor.innerHTML = `
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-700 mb-1">Texte</label>
+                            <input type="text" id="input-text" onfocus="saveState()" oninput="applyTextChange(this.value)" class="${INPUT_CLS}">
+                        </div>
+                        <div class="pt-2">
+                            <button onclick="rotateSelected()" class="w-full bg-blue-600 text-white py-1.5 rounded-lg font-medium flex items-center justify-center space-x-1">
+                                <i data-lucide="rotate-cw" class="w-3 h-3"></i><span>Pivoter 90°</span>
+                            </button>
+                        </div>
+                    `;
+                    document.getElementById('input-text').value = el.text || ''; // via .value : pas d'injection HTML
+                } else {
+                    editor.innerHTML = `<p class="text-[11px] text-slate-500">Glissez l'élément pour le déplacer ou utilisez la corbeille pour le supprimer.</p>`;
+                }
+            }
+            refreshIcons();
+        }
+
+        function applyTextChange(value) {
+            if (!isElSel()) return;
+            const el = elements[selectedItem.index];
+            if (el && el.type === 'text') { el.text = value; renderCanvas(); }
+        }
+
+        function applyDimensionChange(prop, newVal) {
+            if (!selectedItem) return;
+            let val = parseFloat(newVal);
+            if (isNaN(val) || val <= 0) return;
+
+            if (isWallSel()) {
+                let w = walls[selectedItem.index];
+                let angle = Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+                w.length = val;
+                w.x2 = Math.round(w.x1 + val * Math.cos(angle));
+                w.y2 = Math.round(w.y1 + val * Math.sin(angle));
+            } else if (isElSel()) {
+                let el = elements[selectedItem.index];
+                if (prop === 'width') el.width = val;
+                else if (prop === 'w') el.w = val;
+                else if (prop === 'h') el.h = val;
+                else if (prop === 'r') el.r = val;
+            }
+            renderCanvas();
+        }
+
+        // ---- Détection d'ouvrants par photo ----------------------------------------
+
+        async function processWallPhotoAI() {
+            if (!isWallSel()) {
+                alert("Veuillez d'abord sélectionner un mur.");
+                return;
+            }
+
+            const fileInput = document.getElementById('wall-photo-file');
+            if (!fileInput || !fileInput.files || !fileInput.files[0]) {
+                alert("Veuillez d'abord prendre ou importer une photo du mur.");
+                return;
+            }
+
+            const w = walls[selectedItem.index];
+            const formData = new FormData();
+            formData.append('wallLength', w.length);
+            formData.append('photo', fileInput.files[0]);
+
+            const btn = document.getElementById('btn-analyze-wall');
+            btn.disabled = true;
+            btn.textContent = 'Analyse en cours…';
+
+            try {
+                const res = await fetch('/api/detect-openings', { method: 'POST', body: formData });
+                let data = null;
+                try { data = await res.json(); } catch (_) { /* réponse non JSON */ }
+
+                if (!res.ok) {
+                    throw new Error((data && data.message) || `HTTP ${res.status}`);
+                }
+                if (!data || data.status !== 'success' || !Array.isArray(data.openings)) {
+                    throw new Error("Réponse inattendue de l'analyse IA.");
+                }
+
+                saveState();
+                const angleDeg = Math.atan2(w.y2 - w.y1, w.x2 - w.x1) * (180 / Math.PI);
+
+                data.openings.forEach((op) => {
+                    const ratio = Math.max(0, Math.min(1, (op.position || 0) / (w.length || 1)));
+                    elements.push({
+                        type: op.type === 'porte' ? 'door' : 'window',
+                        x: Math.round(w.x1 + ratio * (w.x2 - w.x1)),
+                        y: Math.round(w.y1 + ratio * (w.y2 - w.y1)),
+                        width: op.width || 90,
+                        rotation: Math.round(angleDeg),
+                        scaleX: 1,
+                        scaleY: 1
+                    });
+                });
+
+                fileInput.value = '';
+                closeWallPhotoModal();
+                renderCanvas();
+                let msg = `${data.openings.length} ouvrant(s) placé(s).`;
+                if (data.simulated) {
+                    msg += "\n⚠ Estimation proportionnelle à la longueur du mur : aucune analyse IA n'a eu lieu (clé GEMINI_API_KEY absente ou service indisponible). Vérifiez les positions.";
+                }
+                alert(msg);
+            } catch (err) {
+                console.error('Erreur analyse mur :', err);
+                alert(`Échec de l'analyse : ${err.message}`);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Lancer l'analyse & Placer";
+            }
+        }
+
+        // ---- Rendu -----------------------------------------------------------------
+
+        function drawStairsOrLandingGroup(el, isSelected) {
+            const g = svgEl('g', { transform: `translate(${el.x || 0}, ${el.y || 0}) rotate(${el.rotation || 0})` });
+
+            g.appendChild(svgEl('rect', {
+                x: 0, y: 0, width: el.w, height: el.h,
+                fill: el.type === 'landing' ? '#f1f5f9' : '#fff',
+                stroke: isSelected ? '#cf6644' : '#0f172a',
+                'stroke-width': isSelected ? 3 : 2
+            }));
+
+            if (el.type === 'stairs') {
+                let numMarches = Math.max(4, Math.round(el.h / 25));
+                for (let i = 1; i < numMarches; i++) {
+                    const yy = (el.h / numMarches) * i;
+                    g.appendChild(svgEl('line', { x1: 0, y1: yy, x2: el.w, y2: yy, stroke: '#0f172a', 'stroke-width': 1 }));
+                }
+            }
+
+            if (isSelected) {
+                g.appendChild(svgEl('circle', {
+                    cx: el.w / 2, cy: el.h, r: 7, fill: '#ffffff', stroke: '#cf6644', 'stroke-width': 3
+                }));
+            }
+            return g;
+        }
+
+        function renderCanvas() {
+            const wallsGroup = document.getElementById('walls-layer');
+            const elementsGroup = document.getElementById('elements-layer');
+            wallsGroup.innerHTML = '';
+            elementsGroup.innerHTML = '';
+
+            walls.forEach((w, index) => {
+                let isSelected = isWallSel() && selectedItem.index === index;
+                wallsGroup.appendChild(svgEl('line', {
+                    x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2,
+                    stroke: isSelected ? '#cf6644' : '#0f172a',
+                    'stroke-width': isSelected ? 10 : 8,
+                    'stroke-linecap': 'square'
+                }));
+
+                const text = svgEl('text', {
+                    x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2 - 10,
+                    'text-anchor': 'middle', 'font-family': FONT_TECH, 'font-size': 11, 'font-weight': 600, fill: '#cf6644'
+                });
+                text.textContent = (w.length || 400) + ' cm';
+                wallsGroup.appendChild(text);
+
+                if (isSelected) {
+                    [ {cx: w.x1, cy: w.y1}, {cx: w.x2, cy: w.y2} ].forEach(pt => {
+                        wallsGroup.appendChild(svgEl('circle', {
+                            cx: pt.cx, cy: pt.cy, r: 6, fill: '#ffffff', stroke: '#cf6644', 'stroke-width': 3
+                        }));
+                    });
+                }
+            });
+
+            elements.forEach((el, index) => {
+                let isSelected = isElSel() && selectedItem.index === index;
+                const accent = isSelected ? '#e056fd' : null;
+
+                if (el.type === 'arrow') {
+                    elementsGroup.appendChild(svgEl('line', {
+                        x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2,
+                        stroke: accent || '#dc2626', 'stroke-width': 3,
+                        'marker-end': isSelected ? 'url(#arrowhead-selected)' : 'url(#arrowhead)'
+                    }));
+                    return;
+                }
+
+                if (el.type === 'stairs' || el.type === 'landing') {
+                    elementsGroup.appendChild(drawStairsOrLandingGroup(el, isSelected));
+                    return;
+                }
+
+                let g = svgEl('g', {
+                    transform: `translate(${el.x || 0}, ${el.y || 0}) rotate(${el.rotation || 0}) scale(${el.scaleX || 1}, ${el.scaleY || 1})`
+                });
+
+                if (el.type === 'circle') {
+                    g.appendChild(svgEl('circle', { cx: 0, cy: 0, r: el.r, fill: 'none', stroke: accent || '#dc2626', 'stroke-width': 2 }));
+                } else if (el.type === 'door') {
+                    const width = el.width || 80;
+                    const color = accent || '#2563eb';
+                    g.appendChild(svgEl('path', {
+                        d: `M 0 -${width} A ${width} ${width} 0 0 1 ${width} 0`,
+                        fill: 'none', stroke: color, 'stroke-width': 1.5, 'stroke-dasharray': '3,3'
+                    }));
+                    g.appendChild(svgEl('line', { x1: width - 8, y1: 0, x2: width + 8, y2: 0, stroke: color, 'stroke-width': 3 }));
+                    g.appendChild(svgEl('rect', { x: -3, y: -width, width: 6, height: width, fill: color }));
+                    g.appendChild(svgEl('line', { x1: -10, y1: 0, x2: 3, y2: 0, stroke: color, 'stroke-width': 3 }));
+                } else if (el.type === 'window') {
+                    const width = el.width || 100;
+                    g.appendChild(svgEl('rect', {
+                        x: 0, y: -4, width: width, height: 8,
+                        fill: '#e6f4ea', stroke: accent || '#16a34a', 'stroke-width': 2
+                    }));
+                    g.appendChild(svgEl('line', { x1: 0, y1: 0, x2: width, y2: 0, stroke: '#16a34a', 'stroke-width': 1 }));
+                } else if (el.type === 'text') {
+                    const t = svgEl('text', {
+                        x: 0, y: 0, 'text-anchor': 'middle',
+                        'font-family': FONT_SERIF, 'font-size': 15, 'font-weight': 700,
+                        fill: isSelected ? '#cf6644' : '#1e293b'
+                    });
+                    t.textContent = el.text;
+                    g.appendChild(t);
+                }
+
+                elementsGroup.appendChild(g);
+            });
+        }
+
+        function undoLast() {
+            const current = snapshot();
+            while (historyStack.length > 0) {
+                const previous = historyStack.pop();
+                if (previous === current) continue; // état identique : rien à annuler
+                const prevState = JSON.parse(previous);
+                walls = prevState.walls;
+                elements = prevState.elements;
+                selectedItem = null;
+                updatePropertyPanel();
+                renderCanvas();
+                return;
+            }
+        }
+
+        function deleteSelected(silent) {
+            if (!selectedItem) {
+                if (silent !== true) alert("Sélectionnez un élément à supprimer.");
+                return;
+            }
+            saveState();
+            if (isWallSel()) walls.splice(selectedItem.index, 1);
+            else if (isElSel()) elements.splice(selectedItem.index, 1);
+            selectedItem = null;
+            updatePropertyPanel();
+            renderCanvas();
+        }
+
+        // ---- Fond importé (image ou PDF) -------------------------------------------
+
+        let bgDataUrl = '';
+
+        function setBgImage(dataUrl) {
+            bgDataUrl = dataUrl;
+            const img = document.getElementById('bg-image');
+            img.setAttribute('href', dataUrl);
+            img.setAttributeNS(XLINK_NS, 'xlink:href', dataUrl);
+            img.setAttribute('visibility', dataUrl ? 'visible' : 'hidden');
+            document.getElementById('btn-remove-bg').classList.toggle('hidden', !dataUrl);
+        }
+
+        async function pdfFirstPageToDataUrl(file) {
+            if (!window.pdfjsLib) throw new Error("Lecteur PDF non chargé (connexion internet ?).");
+            pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+            const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+            const page = await pdf.getPage(1);
+            const base = page.getViewport({ scale: 1 });
+            const scale = Math.min(2.5, 2400 / Math.max(base.width, base.height));
+            const viewport = page.getViewport({ scale });
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(viewport.width);
+            cv.height = Math.round(viewport.height);
+            const ctx = cv.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, cv.width, cv.height);
+            await page.render({ canvasContext: ctx, viewport }).promise;
+            return cv.toDataURL('image/jpeg', 0.9);
+        }
+
+        async function handleBgImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+                    setBgImage(await pdfFirstPageToDataUrl(file)); // 1re page uniquement
+                } else {
+                    const dataUrl = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
+                        reader.readAsDataURL(file);
+                    });
+                    setBgImage(dataUrl);
+                }
+            } catch (err) {
+                console.error(err);
+                alert(`Import impossible : ${err.message}`);
+                event.target.value = '';
+            }
+        }
+
+        function removeBgImage() {
+            setBgImage('');
+            document.getElementById('bg-file-input').value = '';
+        }
+
+        function openProjectsModal() { document.getElementById('modal-projects').classList.remove('hidden'); }
+        function closeProjectsModal() { document.getElementById('modal-projects').classList.add('hidden'); }
+        function openWallPhotoModal() {
+            if (!isWallSel()) return;
+            let w = walls[selectedItem.index];
+            document.getElementById('modal-target-wall-info').textContent = `Mur #${selectedItem.index} (${w.length} cm)`;
+            document.getElementById('modal-wall-photo').classList.remove('hidden');
+        }
+        function closeWallPhotoModal() { document.getElementById('modal-wall-photo').classList.add('hidden'); }
+
+        // ---- Exports ---------------------------------------------------------------
+
+        function surfaceLabels() {
+            return elements.filter(el => el.type === 'text' && el.text).map(el => el.text);
+        }
+
+        // PDF "image" généré dans le navigateur : fonctionne même sans serveur
+        function exportPDF() {
+            const jsPDF = window.jspdf && window.jspdf.jsPDF;
+            if (!jsPDF) { alert("Bibliothèque PDF non chargée (connexion internet ?)."); return; }
+
+            // Export propre : sans sélection ni aperçu, et au cadrage 100 % (pas au zoom courant)
+            const previousSelection = selectedItem;
+            selectedItem = null;
+            renderCanvas();
+            const clone = svgCanvas.cloneNode(true);
+            selectedItem = previousSelection;
+            renderCanvas();
+
+            clone.setAttribute('xmlns', SVG_NS);
+            clone.setAttribute('xmlns:xlink', XLINK_NS);
+            clone.setAttribute('viewBox', `0 0 ${BASE_W} ${BASE_H}`);
+            clone.setAttribute('width', BASE_W);   // sans width/height, Firefox ne sait pas dessiner le SVG
+            clone.setAttribute('height', BASE_H);
+            clone.removeAttribute('class');
+            clone.removeAttribute('style');
+            clone.querySelector('#preview-layer').innerHTML = '';
+            if (!bgDataUrl) clone.querySelector('#bg-image').remove();
+
+            const svgString = new XMLSerializer().serializeToString(clone);
+            const url = URL.createObjectURL(new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' }));
+
+            const img = new Image();
+            img.onload = function () {
+                try {
+                    const scale = 2; // haute résolution pour une impression nette
+                    const canvas = document.createElement('canvas');
+                    canvas.width = BASE_W * scale;
+                    canvas.height = BASE_H * scale;
+                    const ctx = canvas.getContext('2d');
+                    ctx.scale(scale, scale);
+                    ctx.fillStyle = '#fbf9f4';
+                    ctx.fillRect(0, 0, BASE_W, BASE_H);
+                    ctx.drawImage(img, 0, 0, BASE_W, BASE_H);
+
+                    const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+                    const pageW = pdf.internal.pageSize.getWidth();
+                    const pageH = pdf.internal.pageSize.getHeight();
+
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(13);
+                    pdf.text('DOSSIER ARCHITECTURAL - PLAN DE PROJET', 12, 14);
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(9);
+                    pdf.text(`Projet : ${PROJECT_NAME} | Export direct navigateur | Format A4`, 12, 20);
+
+                    const margin = 12, topOffset = 25;
+                    const availW = pageW - margin * 2;
+                    const availH = pageH - topOffset - 15;
+                    const ratio = Math.min(availW / BASE_W, availH / BASE_H);
+                    const drawW = BASE_W * ratio;
+                    const drawH = BASE_H * ratio;
+                    pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - drawW) / 2, topOffset, drawW, drawH);
+
+                    // Pied de page : libellés du plan, à la ligne si trop long
+                    pdf.setFontSize(9);
+                    const footer = pdf.splitTextToSize(surfaceLabels().join(' | ') || 'Plan architectural', pageW - margin * 2);
+                    pdf.text(footer.slice(0, 2), margin, pageH - 10);
+
+                    pdf.save('plan_architecte.pdf');
+                } catch (err) {
+                    console.error(err);
+                    alert(`Erreur lors de la génération du PDF : ${err.message}`);
+                } finally {
+                    URL.revokeObjectURL(url);
+                }
+            };
+            img.onerror = function () {
+                URL.revokeObjectURL(url);
+                alert("Erreur lors de la génération du rendu SVG pour l'export PDF.");
+            };
+            img.src = url;
+        }
+
+        // PDF vectoriel généré par le serveur (reportlab) à partir des données du plan
+        async function exportServerPDF() {
+            try {
+                const res = await fetch('/api/export-pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ title: `Projet : ${PROJECT_NAME}`, walls, elements })
+                });
+                if (!res.ok) {
+                    let msg = `HTTP ${res.status}`;
+                    try { msg = (await res.json()).message || msg; } catch (_) {}
+                    throw new Error(msg);
+                }
+                const blobUrl = URL.createObjectURL(await res.blob());
+                const a = document.createElement('a');
+                a.href = blobUrl;
+                a.download = 'plan_architecte_vectoriel.pdf';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+            } catch (err) {
+                console.error(err);
+                alert(`Export vectoriel impossible : ${err.message}`);
+            }
+        }
+
+        renderCanvas();
+    </script>
+</body>
+</html>
